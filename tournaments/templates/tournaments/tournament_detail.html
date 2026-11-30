@@ -3,24 +3,56 @@
 {% block title %}{{ tournament.name }} - ChessManager{% endblock %}
 
 {% block body %}
-    <div>
-        <h2 class="page-title">{{ tournament.name }}</h2>
-        <p class="muted-text">Rodada Atual: <strong>{{ tournament.current_round }} de {{ tournament.rounds }}</strong></p>
+    <!-- Cabeçalho do Torneio e Botão de Controle de Rodadas -->
+    <div class="page-header">
+        <div>
+            <h2 class="page-title">{{ tournament.name }}</h2>
+            <p class="muted-text mb-0">
+                Rodada Atual: <strong>{{ tournament.current_round }} de {{ tournament.rounds }}</strong>
+                &bull; Status: <span class="status-badge">{{ tournament.get_status_display }}</span>
+            </p>
+        </div>
+
+        <!-- Controles exclusivos do organizador do torneio -->
+        {% if is_organizer %}
+            <div>
+                {% if is_registration %}
+                    <form action="{% url 'next_round' tournament.id %}" method="post">
+                        {% csrf_token %}
+                        <button type="submit" class="btn-chess" {% if players.count < 2 %}disabled title="Adicione pelo menos 2 jogadores"{% endif %}>
+                            Iniciar Torneio
+                        </button>
+                    </form>
+                {% elif is_in_progress %}
+                    <form action="{% url 'next_round' tournament.id %}" method="post">
+                        {% csrf_token %}
+                        <button type="submit" id="next-round-btn" class="btn-chess">
+                            {% if tournament.current_round < tournament.rounds %}
+                                Próxima Rodada
+                            {% else %}
+                                Finalizar Torneio
+                            {% endif %}
+                        </button>
+                    </form>
+                {% endif %}
+            </div>
+        {% endif %}
     </div>
 
+    <!-- Navegação em Abas -->
     <ul class="nav nav-tabs tournament-tabs" id="tournamentTabs" role="tablist">
         <li class="nav-item" role="presentation">
-            <button class="nav-link active" id="pairings-tab" data-bs-toggle="tab" data-bs-target="#pairings" type="button">
+            <button class="nav-link active" id="pairings-tab" data-bs-toggle="tab" data-bs-target="#pairings" type="button" role="tab">
                 Emparceiramentos (Mesas)
             </button>
         </li>
         <li class="nav-item" role="presentation">
-            <button class="nav-link" id="standings-tab" data-bs-toggle="tab" data-bs-target="#standings" type="button">
+            <button class="nav-link" id="standings-tab" data-bs-toggle="tab" data-bs-target="#standings" type="button" role="tab">
                 Classificação
             </button>
         </li>
         <li class="nav-item" role="presentation">
-            <button class="nav-link" id="players-tab" data-bs-toggle="tab" data-bs-target="#players" type="button">
+            <button class="nav-link" id="players-tab" data-bs-toggle="tab" data-bs-target="#players" type="button" role="tab">
                 Jogadores ({{ players.count }})
             </button>
         </li>
@@ -28,6 +60,7 @@
 
     <div class="tab-content" id="tournamentTabsContent">
 
+        <!-- ABA 1: EMPARCEIRAMENTOS DA RODADA ATUAL -->
         <div class="tab-pane fade show active" id="pairings" role="tabpanel">
             {% for match in matches %}
                 <div class="chess-card match-card">
@@ -35,20 +68,32 @@
                         <span class="board-badge">Mesa {{ forloop.counter }}</span>
                         <span class="muted-text">Rodada {{ match.round_number }}</span>
                     </div>
-                    
+
+                    <!-- Jogadores de Brancas e Pretas com IDs para atualização dinâmica do rating -->
                     <div class="players-matchup">
-                        <div>⚪ {{ match.white_player.name }} <span class="muted-text">({{ match.white_player.rating }})</span></div>
+                        <div>
+                            ⚪ {{ match.white_player.name }}
+                            <span class="muted-text" id="white-rating-{{ match.id }}">({{ match.white_player.rating }})</span>
+                        </div>
                         <div class="muted-text">vs</div>
-                        <div>⚫ {{ match.black_player.name }} <span class="muted-text">({{ match.black_player.rating }})</span></div>
+                        <div>
+                            ⚫ {{ match.black_player.name }}
+                            <span class="muted-text" id="black-rating-{{ match.id }}">({{ match.black_player.rating }})</span>
+                        </div>
                     </div>
 
+                    <!-- Botões de resultado para o organizador ou status atual da partida -->
                     <div class="result-actions" id="match-action-{{ match.id }}">
                         {% if match.result == "PENDING" %}
-                            <div class="result-btn-group">
-                                <button class="result-btn" data-match="{{ match.id }}" data-result="1-0">1 - 0</button>
-                                <button class="result-btn" data-match="{{ match.id }}" data-result="0.5-0.5">½ - ½</button>
-                                <button class="result-btn" data-match="{{ match.id }}" data-result="0-1">0 - 1</button>
-                            </div>
+                            {% if is_organizer %}
+                                <div class="result-btn-group">
+                                    <button type="button" class="result-btn" data-match="{{ match.id }}" data-result="1-0">1 - 0</button>
+                                    <button type="button" class="result-btn" data-match="{{ match.id }}" data-result="0.5-0.5">½ - ½</button>
+                                    <button type="button" class="result-btn" data-match="{{ match.id }}" data-result="0-1">0 - 1</button>
+                                </div>
+                            {% else %}
+                                <span class="muted-text">Partida em andamento...</span>
+                            {% endif %}
                         {% else %}
                             <span class="result-confirmed">✔ Resultado: {{ match.result }}</span>
                         {% endif %}
@@ -59,6 +104,7 @@
             {% endfor %}
         </div>
 
+        <!-- ABA 2: TABELA DE CLASSIFICAÇÃO -->
         <div class="tab-pane fade" id="standings" role="tabpanel">
             <table class="standings-table">
                 <thead>
@@ -77,21 +123,28 @@
                             <td class="muted-text col-rating">{{ player.rating }}</td>
                             <td><strong>{{ player.points }}</strong></td>
                         </tr>
+                    {% empty %}
+                        <tr>
+                            <td colspan="4" class="muted-text text-center">Nenhum jogador inscrito ainda.</td>
+                        </tr>
                     {% endfor %}
                 </tbody>
             </table>
         </div>
 
-        <div class="offcanvas offcanvas-end" tabindex="-1" id="addPlayerDrawer">
-            <div class="offcanvas-header">
-                <h5 class="page-title">Adicionar Jogador</h5>
-                <form action="{% url 'add_player' tournament.id %}" method="post" class="player-form-row">
-                    {% csrf_token %}
-                    <input type="text" name="name" class="form-control player-name-input" placeholder="Nome do jogador" required>
-                    <input type="number" name="rating" class="form-control player-rating-input" placeholder="1200">
-                    <button type="submit" class="btn-chess">Adicionar</button>
-                </form>
-            </div>
+        <!-- ABA 3: LISTA E CADASTRO DE JOGADORES -->
+        <div class="tab-pane fade" id="players" role="tabpanel">
+            {% if is_organizer and is_registration %}
+                <div class="chess-card add-player-card">
+                    <h5 class="page-title mb-2">Adicionar Jogador</h5>
+                    <form action="{% url 'add_player' tournament.id %}" method="post" class="player-form-row">
+                        {% csrf_token %}
+                        <input type="text" name="name" class="form-control player-name-input" placeholder="Nome do jogador" required>
+                        <input type="number" name="rating" class="form-control player-rating-input" placeholder="1200 (padrão)">
+                        <button type="submit" class="btn-chess">Adicionar</button>
+                    </form>
+                </div>
+            {% endif %}
 
             <ul class="player-list">
                 {% for player in players %}
@@ -99,6 +152,8 @@
                         <span>{{ player.name }}</span>
                         <span class="muted-text">Rating: {{ player.rating }}</span>
                     </li>
+                {% empty %}
+                    <li class="empty-box">Nenhum jogador cadastrado neste torneio ainda.</li>
                 {% endfor %}
             </ul>
         </div>
